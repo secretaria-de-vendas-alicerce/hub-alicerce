@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Portal do Corretor · Alicerce</title>
+  <link rel="icon" href="../icones/portal/favicon-32.png">
+  <link rel="apple-touch-icon" href="../icones/portal/portal-hub-claro@2x.png">
+  <meta name="robots" content="noindex">
+  <!--
+    WRAPPER DO PORTAL v2 (ORD-PERF-PORTAL-001) — vai para hub-alicerce/portal-v2/. O de hoje (wrapper/index.html, hub-alicerce/portal/)
+    fica como está, com o Portal antigo de reserva.
+    - Sem sessão: a Primeira entrada do protótipo leve (tela 1). O "Entrar com Google" (GIS, fluxo de código) só roda aqui, no endereço do
+      Pages: a /exec troca o código por uma sessão `s` (64 hex), que mora em ptl2.s. As chaves são ptl2.* (contrato v0.2 §7): o portal/
+      de reserva, na mesma origem github.io, usa ptl.*, e o token dele não vale aqui.
+    - Com sessão: abre a /exec num iframe credentialless na hora, sem conferir antes (P3: quem confere é a `sessao` da casca).
+    - A ponte (Mestre §1.1): guarda a sessão, a carga da `sessao` (ptl2.carga, para pintar Enviar pasta antes de ela voltar: P-B-5), o
+      código das telas (por versão + sha256), o rascunho e a fila de envio de cada e-mail (ptl2.fila:<e-mail>, contrato §7: da C), que o
+      localStorage do iframe perderia. A carga vale só para a sessão em que foi guardada: sai quando a sessão entra ou sai.
+      Só responde à página do projeto A, 2 frames abaixo do iframe, e só para ev.origin, nunca '*'.
+    PREENCHER_CLIENT_ID e PREENCHER_EXEC: quem publica troca (Alçada 2). O bloco do kit é escrito pelo preview/build-v2.js: não editar.
+  -->
+  <script src="https://accounts.google.com/gsi/client" async></script>
+  <style>
+/* kit:inicio */
+/* ---------- 1. TOKENS (claro no :root; escuro redefinido nos dois blocos) ---------- */
+:root{
+  --kit-versao:"1.2.1";
+  --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;
+  --font-body:"Inter",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  --font-display:"Sora","Inter",system-ui,-apple-system,sans-serif;
+  --r-sm:8px;--r-md:12px;--r-lg:16px;--r-xl:24px;--r-pill:999px;
+  --t-fast:150ms;--t:200ms;--t-folha:260ms;--ease-folha:cubic-bezier(.2,.8,.2,1);
+  --bg:#f4f4f5;--surface:#fafafa;--surface-2:#f0f0f1;--ink:#09090b;--ink-soft:#27272a;--muted:#6c6c75;
+  --border:#e4e4e7;--border-strong:#d4d4d8;
+  --accent:#2563eb;--accent-ink:#fff;--accent-soft:#eff6ff;--ring:#2563eb;
+  --primary:#18181b;--primary-ink:#fafafa;--primary-hover:#27272a;
+  --ok-ink:#fff;--danger-ink:#fff;
+  --b-green-bg:#f0fdf4;--b-green-tx:#15803d;--b-green-dot:#22c55e;
+  --b-red-bg:#fef2f2;--b-red-tx:#b91c1c;--b-red-dot:#ef4444;
+  --b-amber-bg:#fffbeb;--b-amber-tx:#b45309;--b-amber-dot:#f59e0b;
+  --b-blue-bg:#eff6ff;--b-blue-tx:#1d4ed8;--b-blue-dot:#3b82f6;
+  --b-purple-bg:#f5f3ff;--b-purple-tx:#6d28d9;--b-purple-dot:#8b5cf6;
+  --b-grey-bg:#f0f0f1;--b-grey-tx:#52525b;--b-grey-dot:#a1a1aa;
+  --b-teal-dot:#0d9488;--b-orange-dot:#ea580c;
+  --veu:rgba(9,9,11,.45);
+  --hi:rgba(255,255,255,.95);--lo:rgba(9,9,11,.09);--lo-deep:rgba(9,9,11,.16);
+  --glass:rgba(244,244,245,.74);--glass-line:rgba(9,9,11,.08);
+  --shadow-raised:-4px -4px 10px var(--hi), 5px 5px 14px var(--lo);
+  --shadow-raised-lg:-6px -6px 16px var(--hi), 8px 8px 22px var(--lo);
+  --shadow-inset:inset 3px 3px 7px var(--lo), inset -3px -3px 7px var(--hi);
+  --shadow-pressed:inset 2px 2px 5px var(--lo-deep), inset -2px -2px 5px var(--hi);
+  --shadow-hover:-5px -5px 12px var(--hi), 7px 7px 18px var(--lo);
+  --seta:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236c6c75' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111114;--surface:#18181b;--surface-2:#1f1f23;--ink:#fafafa;--ink-soft:#e4e4e7;--muted:#a1a1aa;
+    --border:#27272a;--border-strong:#3f3f46;
+    --accent:#3b82f6;--accent-ink:#fff;--accent-soft:#172554;--ring:#60a5fa;
+    --primary:#fafafa;--primary-ink:#09090b;--primary-hover:#e4e4e7;
+    --ok-ink:#052e16;--danger-ink:#fff;
+    --b-green-bg:#052e16;--b-green-tx:#86efac;--b-green-dot:#22c55e;
+    --b-red-bg:#450a0a;--b-red-tx:#fca5a5;--b-red-dot:#ef4444;
+    --b-amber-bg:#451a03;--b-amber-tx:#fcd34d;--b-amber-dot:#f59e0b;
+    --b-blue-bg:#172554;--b-blue-tx:#93c5fd;--b-blue-dot:#3b82f6;
+    --b-purple-bg:#2e1065;--b-purple-tx:#c4b5fd;--b-purple-dot:#8b5cf6;
+    --b-grey-bg:#27272a;--b-grey-tx:#d4d4d8;--b-grey-dot:#52525b;
+    --b-teal-dot:#14b8a6;--b-orange-dot:#f97316;
+    --veu:rgba(0,0,0,.6);
+    --hi:rgba(255,255,255,.035);--lo:rgba(0,0,0,.55);--lo-deep:rgba(0,0,0,.7);
+    --glass:rgba(17,17,20,.72);--glass-line:rgba(255,255,255,.08);
+    --seta:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a1a1aa' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111114;--surface:#18181b;--surface-2:#1f1f23;--ink:#fafafa;--ink-soft:#e4e4e7;--muted:#a1a1aa;
+  --border:#27272a;--border-strong:#3f3f46;
+  --accent:#3b82f6;--accent-ink:#fff;--accent-soft:#172554;--ring:#60a5fa;
+  --primary:#fafafa;--primary-ink:#09090b;--primary-hover:#e4e4e7;
+  --ok-ink:#052e16;--danger-ink:#fff;
+  --b-green-bg:#052e16;--b-green-tx:#86efac;--b-green-dot:#22c55e;
+  --b-red-bg:#450a0a;--b-red-tx:#fca5a5;--b-red-dot:#ef4444;
+  --b-amber-bg:#451a03;--b-amber-tx:#fcd34d;--b-amber-dot:#f59e0b;
+  --b-blue-bg:#172554;--b-blue-tx:#93c5fd;--b-blue-dot:#3b82f6;
+  --b-purple-bg:#2e1065;--b-purple-tx:#c4b5fd;--b-purple-dot:#8b5cf6;
+  --b-grey-bg:#27272a;--b-grey-tx:#d4d4d8;--b-grey-dot:#52525b;
+    --b-teal-dot:#14b8a6;--b-orange-dot:#f97316;
+  --veu:rgba(0,0,0,.6);
+  --hi:rgba(255,255,255,.035);--lo:rgba(0,0,0,.55);--lo-deep:rgba(0,0,0,.7);
+  --glass:rgba(17,17,20,.72);--glass-line:rgba(255,255,255,.08);
+  --seta:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23a1a1aa' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  color-scheme:dark;
+}
+
+/* ---------- 2. BASE ---------- */
+*,*::before,*::after{box-sizing:border-box}
+.hidden,[hidden]{display:none!important}
+html,body{margin:0}
+h1,h2,h3,p{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 var(--font-body);-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+a{color:inherit;text-decoration:none}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.muted{color:var(--muted)}
+.erro-texto{color:var(--b-red-tx);font-size:13px;font-weight:600}
+.erro-texto:empty{display:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
+.mark{width:44px;height:44px;flex:none;border-radius:var(--r-md);display:grid;place-items:center;background:var(--primary);color:var(--primary-ink);box-shadow:var(--shadow-raised);overflow:hidden}
+.mark.sigla{font:700 13px var(--font-display);letter-spacing:.02em}
+/* ---------- 16. LOGIN ---------- */
+.login{min-height:100vh;display:grid;place-items:center;padding:var(--s-6)}
+.login-box{width:min(400px,100%);background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-raised-lg);padding:28px 24px 22px;display:flex;flex-direction:column;gap:14px}
+.login .ico{width:60px;height:60px;margin:0 auto;border-radius:var(--r-lg);background:var(--primary);color:var(--primary-ink);box-shadow:var(--shadow-raised);display:grid;place-items:center;overflow:hidden}
+.login .ico svg{width:28px;height:28px}
+.login .ico img{width:100%;height:100%}
+.login h1{font:700 22px/1.2 var(--font-display);letter-spacing:-.02em;text-align:center}
+.login p{color:var(--muted);font-size:15px;text-align:center}
+.login label{display:flex;flex-direction:column;gap:6px;font:600 13px/1.3 var(--font-body);color:var(--muted)}
+.login input{height:48px;width:100%;min-width:0;border:0;border-radius:var(--r-lg);background:var(--surface-2);box-shadow:var(--shadow-inset);padding:0 var(--s-4);font-size:16px;color:var(--ink);outline:0}
+.login input:focus-visible{box-shadow:var(--shadow-inset),0 0 0 2px var(--ring)}
+.senha{display:flex;gap:6px}
+.senha button{flex:0 0 48px;height:48px;border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-raised);color:var(--muted);display:grid;place-items:center}
+.senha button svg{width:20px;height:20px}
+.senha button[aria-pressed="true"]{box-shadow:var(--shadow-pressed);color:var(--accent)}
+.login .entrar{height:48px;margin-top:6px;border-radius:var(--r-lg);background:var(--primary);color:var(--primary-ink);font:600 16px var(--font-body);box-shadow:var(--shadow-raised)}
+.login .entrar:active{box-shadow:var(--shadow-pressed);transform:scale(.98)}
+.login .entrar[disabled]{background:var(--surface-2);color:var(--muted);box-shadow:var(--shadow-inset)}
+.login .erro-texto{text-align:center;min-height:18px}
+.login .ver{text-align:center;color:var(--muted);font-size:12px}
+
+/* kit:fim */
+#app{display:none;position:fixed;inset:0;width:100%;height:100%;border:0;background:var(--bg)}
+body[data-estado="app"] #app{display:block}
+body[data-estado="app"] .login{display:none}
+.ptl-passos{display:flex;flex-direction:column;gap:14px;margin:8px 0 16px;padding:0;list-style:none}
+.ptl-passos li{display:flex;gap:12px;align-items:flex-start;text-align:left;font-size:15px;line-height:1.45}
+.ptl-passos .mark{width:28px;height:28px;font-size:12px}
+.login .erro-texto a{color:inherit}
+  </style>
+</head>
+<body data-estado="pronto">
+  <main class="login">
+    <div class="login-box">
+      <div class="ico" aria-hidden="true"><img src="../icones/portal/portal-hub-claro@2x.png" alt="" onerror="this.remove()"></div>
+      <h1>Portal do Corretor</h1>
+      <p id="sub">Faça junto com o seu gerente. É uma vez só: depois o portal abre direto em Enviar pasta.</p>
+      <ol class="ptl-passos">
+        <li><span class="mark sigla">1</span><div><b>Entre com a sua conta Google</b><br><span class="muted">A do Gmail que você usa para mandar pastas.</span></div></li>
+        <li><span class="mark sigla">2</span><div><b>O Google mostra um aviso</b><br><span class="muted">“O Google não verificou este app”. Toque em Avançado e depois em Acessar Agenda Comercial (é o acesso do Portal no Google).</span></div></li>
+        <li><span class="mark sigla">3</span><div><b>Permita só o envio de e-mail</b><br><span class="muted">O portal manda a pasta pelo seu Gmail. Ele não lê os seus e-mails.</span></div></li>
+      </ol>
+      <p class="erro-texto" id="msg" role="alert"></p>
+      <button type="button" class="entrar" id="entrar" disabled>Entrar com Google</button>
+      <p class="ver">Deu problema? Chame o seu gerente.</p>
+    </div>
+  </main>
+  <iframe id="app" credentialless referrerpolicy="no-referrer" allow="clipboard-write; fullscreen" title="Portal do Corretor"></iframe>
+  <script>
+    (function () {
+      'use strict';
+      var CLIENT_ID = '752268914025-5n8i734nd69t2o1tiih7bn4arhnj61vi.apps.googleusercontent.com';
+      var EXEC = 'https://script.google.com/macros/s/AKfycby9RY4W_SSoGuaThqJsIhBWWUjS0Y91I4D-B2nkWKwBbCsrEsg2ZIH-UKMhiRNnsiyelg/exec';
+      /* a página do app roda no host de script do projeto A: medido na F0b (16–17/11, _medidas/). Projeto novo = host novo: a ponte cala, a
+         casca mostra "Entre pelo Portal" e baixa o código (falha segura) até este id ser trocado aqui */
+      var HOST = /^https:\/\/n-hfq5lzaseoee6mel65icbwp7rjtvopxt6lxiv6y-\d+lu-script\.googleusercontent\.com$/;
+      var SESSAO = 'ptl2.s', CARGA = 'ptl2.carga', CODIGO = 'ptl2.cod', RASCUNHO = 'ptl2.rascunho', FILA = 'ptl2.fila:', REABRIU = 'ptl2.reabriu';
+      var ESCOPOS = 'openid email https://www.googleapis.com/auth/gmail.send';
+      var PRAZO = 30000, TETO = 400000, GUARDA_FILA = 7 * 864e5;   // o GUARDA_MS da C: o retomar deixa de fora o item com 7 dias
+      /* TETO: o código cru guardado (o aparelho sem DecompressionStream) é o maior valor e tem de caber, com folga (o a-juncao confere).
+         Com 200 KB, o build da junção (200.541) já não cabia: aquele aparelho baixaria o código a cada abertura */
+      var MSG = {
+        /* v2: o convite mora na aba CORRETORES do Portal, que a secretaria preenche (CONTRATO-PORTAL-PERF §7 e §8) */
+        NAO_CONVIDADO: 'Seu e-mail ainda não está no Portal. Peça ao seu gerente para pedir o seu acesso à secretaria.',
+        SEM_REFRESH: 'Não consegui ligar ao seu Gmail. Abra myaccount.google.com/permissions, remova a Agenda Comercial e entre de novo.',
+        TENTE_DE_NOVO: 'Não consegui entrar agora. Tente de novo em instantes.',
+        RECUSADO: 'Não consegui entrar. Tente de novo.',
+        SESSAO: 'Sua sessão terminou. Entre de novo com o Google.',
+        SEM_GMAIL: 'A permissão de enviar e-mail ficou desmarcada. Entre de novo e deixe-a marcada.',
+        GMAIL_DESLIGADO: 'O Google desligou o envio pelo seu Gmail. Entre de novo e deixe a permissão marcada.',
+        FECHOU: 'A janela do Google foi fechada antes do fim. Toque em Entrar com Google de novo.',
+        POPUP: 'Não consegui abrir a janela do Google. Libere as janelas (pop-ups) para este site e tente de novo.',
+        SEM_GOOGLE: 'Não consegui carregar o login do Google. Confira a internet e abra de novo.',
+        SEM_ESPACO: 'Este navegador não deixou guardar a sua entrada. Saia da janela anônima ou libere espaço e entre de novo.',
+        MOLDURA: 'O Portal só abre no endereço dele. Abra-o numa aba nova, fora deste site.'
+      };
+      var corpo = document.body, botao = document.getElementById('entrar'), msg = document.getElementById('msg'), app = document.getElementById('app');
+      var cliente = null;
+
+      function ler(k) { try { return localStorage.getItem(k); } catch (x) { return null; } }
+      function gravar(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (x) { /* sem armazenamento: pede o login de novo */ } }
+      function valida(s) { return typeof s === 'string' && /^[0-9a-f]{64}$/.test(s); }
+      /* a sessão nova ou a que sai leva junto a carga da anterior (outra pessoa pode entrar no mesmo aparelho) */
+      function sessao(s) { gravar(SESSAO, s); gravar(CARGA, ''); }
+      /* o endereço das permissões vira link; o resto é texto */
+      function dizer(texto) {
+        msg.textContent = '';
+        var alvo = 'myaccount.google.com/permissions', i = texto.indexOf(alvo);
+        if (i < 0) { msg.textContent = texto; return; }
+        var a = document.createElement('a');
+        a.href = 'https://' + alvo; a.target = '_blank'; a.rel = 'noopener'; a.textContent = alvo;
+        msg.appendChild(document.createTextNode(texto.slice(0, i))); msg.appendChild(a); msg.appendChild(document.createTextNode(texto.slice(i + alvo.length)));
+      }
+      function estado(nome) {
+        corpo.setAttribute('data-estado', nome);
+        botao.disabled = nome !== 'pronto' || !cliente;
+        botao.textContent = nome === 'entrando' ? 'Entrando…' : 'Entrar com Google';
+      }
+      function abrir() { app.src = EXEC; estado('app'); }
+
+      /* outro site que emoldura o wrapper (clique por baixo de uma camada dele): não entra, não abre o portal e nem liga a ponte. O Pages
+         não manda frame-ancestors; o Hub abre os apps em aba nova */
+      if (window.top !== window) { estado('pronto'); dizer(MSG.MOLDURA); return; }
+
+      /* ------------------------------------------------------------ a ponte */
+      var TIPOS = { 'ptl-sessao-get': 1, 'ptl-carga-get': 1, 'ptl-carga-set': 1, 'ptl-codigo-get': 1, 'ptl-codigo-set': 1, 'ptl-rascunho-get': 1,
+        'ptl-rascunho-set': 1, 'ptl-fila-get': 1, 'ptl-fila-set': 1, 'ptl-recarregar': 1, 'ptl-sair': 1 };
+      /* tipo conhecido; o valor, quando vem, é texto até o TETO; a chave do código é curta e sem símbolo; o e-mail da fila tem cara de e-mail */
+      function noFormato(d) {
+        if (!d || typeof d !== 'object' || !TIPOS[d.tipo]) return false;
+        if (d.value !== undefined && (typeof d.value !== 'string' || d.value.length > TETO)) return false;
+        if (/fila/.test(d.tipo) && !(typeof d.email === 'string' && /^[^@\s]{1,64}@[^@\s]{1,190}$/.test(d.email))) return false;
+        return !/codigo/.test(d.tipo) || (typeof d.chave === 'string' && /^[\w.-]{1,80}$/.test(d.chave));
+      }
+      /* a página mora 2 frames abaixo do iframe (/exec → painel → página, medido na v3): outro frame não fala com a ponte */
+      function doIframe(w) { var p = w && w.parent; return !!p && p.parent === app.contentWindow; }
+      window.addEventListener('message', function (ev) {
+        if (!doIframe(ev.source) || !HOST.test(String(ev.origin || '')) || !noFormato(ev.data)) return;
+        var d = ev.data;
+        function responder(tipo, valor) { ev.source.postMessage({ tipo: tipo, value: valor }, ev.origin); }
+        if (d.tipo === 'ptl-sessao-get') responder('ptl-sessao-value', ler(SESSAO) || '');
+        else if (d.tipo === 'ptl-carga-get') responder('ptl-carga-value', ler(CARGA) || '');
+        /* a carga e o Sair valem só para a sessão guardada: a resposta atrasada de uma aba velha não grava a carga de uma pessoa sobre a
+           sessão de outra, nem apaga a sessão de quem entrou depois */
+        else if (d.tipo === 'ptl-carga-set') { if (valida(d.token) && d.token === ler(SESSAO)) gravar(CARGA, d.value); }
+        else if (d.tipo === 'ptl-fila-get') ev.source.postMessage({ tipo: 'ptl-fila-value', email: d.email, value: ler(FILA + d.email) || '' }, ev.origin);
+        else if (d.tipo === 'ptl-fila-set') gravar(FILA + d.email, d.value);
+        else if (d.tipo === 'ptl-rascunho-get') responder('ptl-rascunho-value', ler(RASCUNHO) || '');
+        else if (d.tipo === 'ptl-rascunho-set') gravar(RASCUNHO, d.value);
+        else if (d.tipo === 'ptl-codigo-get') {
+          var g = null; try { g = JSON.parse(ler(CODIGO) || 'null'); } catch (x) { g = null; }
+          responder('ptl-codigo-value', g && g.chave === d.chave ? g.value : '');
+        } else if (d.tipo === 'ptl-codigo-set') gravar(CODIGO, d.value ? JSON.stringify({ chave: d.chave, value: d.value }) : '');
+        else if (d.tipo === 'ptl-recarregar') {
+          /* versão nova: abre de novo daqui, no máximo uma vez por minuto (a /exec que ainda serve a casca velha não vira laço) */
+          var antes = 0; try { antes = Number(sessionStorage.getItem(REABRIU) || 0); } catch (x) { antes = 0; }
+          if (Date.now() - antes > 60000) { try { sessionStorage.setItem(REABRIU, String(Date.now())); } catch (x) { /* sem storage */ } location.reload(); }
+        } else if (d.tipo === 'ptl-sair') {
+          if (valida(d.token) && d.token === ler(SESSAO)) sessao('');
+          app.src = 'about:blank';
+          estado('pronto');
+          dizer(Object.prototype.hasOwnProperty.call(MSG, d.motivo) ? MSG[d.motivo] : '');
+        }
+      });
+
+      /* --------------------------------------------------- Entrar com Google */
+      function pedir(dados) {
+        return Promise.race([
+          fetch(EXEC, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(dados) })
+            .then(function (r) { return r.json(); }),
+          new Promise(function (_, nao) { setTimeout(function () { nao(new Error('prazo')); }, PRAZO); })
+        ]);
+      }
+      function trocar(code) {
+        estado('entrando'); dizer('');
+        pedir({ acao: 'login', code: code, aparelho: String(navigator.userAgent || '').slice(0, 80) })
+          .then(function (r) {
+            /* o aparelho que não guarda (janela anônima, armazenamento cheio) abriria o portal sem sessão: diz por quê */
+            if (r && r.ok && valida(r.s)) {
+              sessao(r.s);
+              if (ler(SESSAO) !== r.s) { gravar(CODIGO, ''); sessao(r.s); }   // o código guardado (até o TETO) cede o lugar: volta pelo ptlBundle
+              if (ler(SESSAO) === r.s) abrir(); else { estado('pronto'); dizer(MSG.SEM_ESPACO); }
+              return;
+            }
+            estado('pronto'); dizer(MSG[r && r.motivo] || MSG.TENTE_DE_NOVO);
+          })
+          .catch(function () { estado('pronto'); dizer(MSG.TENTE_DE_NOVO); });
+      }
+      function emailDaUrl() {
+        var m = /[?&]e=([^&]+)/.exec(location.search || ''), e = '';
+        try { e = m ? decodeURIComponent(m[1]).trim() : ''; } catch (x) { e = ''; }
+        return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(e) ? e : '';
+      }
+      function prepararGoogle(email, tentativas) {
+        if (!window.google || !google.accounts || !google.accounts.oauth2) {
+          if (tentativas > 75) { if (corpo.getAttribute('data-estado') === 'pronto') dizer(MSG.SEM_GOOGLE); return; }
+          setTimeout(function () { prepararGoogle(email, tentativas + 1); }, 200);
+          return;
+        }
+        cliente = google.accounts.oauth2.initCodeClient({
+          client_id: CLIENT_ID, scope: ESCOPOS, ux_mode: 'popup', login_hint: email || undefined,
+          callback: function (r) {
+            if (!r || r.error || !r.code) { estado('pronto'); dizer(MSG.RECUSADO); return; }
+            /* o consentimento deixa desmarcar o Gmail; sem ele a pasta não sai (A confere de novo: SEM_GMAIL) */
+            if (r.scope && r.scope.indexOf('gmail.send') < 0) { estado('pronto'); dizer(MSG.SEM_GMAIL); return; }
+            trocar(r.code);
+          },
+          error_callback: function (err) { estado('pronto'); dizer(err && err.type === 'popup_failed_to_open' ? MSG.POPUP : MSG.FECHOU); }
+        });
+        if (corpo.getAttribute('data-estado') === 'pronto') estado('pronto');
+      }
+      botao.addEventListener('click', function () { if (cliente && !botao.disabled) { dizer(''); cliente.requestCode(); } });
+
+      /* a fila de quem não volta a este aparelho (dados de cliente; ENCONTRO-C B11): sai quando todos os itens passaram dos 7 dias da 1ª
+         tentativa. O retomar da C só alcança a fila de quem entra; item sem `inicio` (outra versão, lixo) segura a chave */
+      try {
+        Object.keys(localStorage).filter(function (k) { return k.indexOf(FILA) === 0; }).forEach(function (k) {
+          var f = null; try { f = JSON.parse(ler(k)); } catch (x) { f = null; }
+          if (Array.isArray(f) && f.every(function (g) { return !!g && typeof g.inicio === 'number' && Date.now() - g.inicio >= GUARDA_FILA; })) gravar(k, '');
+        });
+      } catch (x) { /* sem armazenamento */ }
+
+      prepararGoogle(emailDaUrl(), 0);
+      var s = ler(SESSAO);
+      if (valida(s)) abrir();
+      else { if (s) sessao(''); estado('pronto'); }
+    })();
+  </script>
+  <noscript><p style="text-align:center;padding:16px">Ative o JavaScript para entrar no Portal do Corretor.</p></noscript>
+</body>
+</html>
