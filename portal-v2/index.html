@@ -189,7 +189,8 @@ body[data-estado="app"] .login{display:none}
         MOLDURA: 'O Portal só abre no endereço dele. Abra-o numa aba nova, fora deste site.'
       };
       var corpo = document.body, botao = document.getElementById('entrar'), msg = document.getElementById('msg'), app = document.getElementById('app');
-      var cliente = null;
+      var cliente = null, sozinho = false;   // sozinho: a escolha de conta que o Sair abriu, sem toque no botão (item 8)
+      var EMAIL = /^[^@\s]{1,64}@[^@\s]{1,190}$/;
 
       function ler(k) { try { return localStorage.getItem(k); } catch (x) { return null; } }
       function gravar(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (x) { /* sem armazenamento: pede o login de novo */ } }
@@ -223,7 +224,7 @@ body[data-estado="app"] .login{display:none}
       function noFormato(d) {
         if (!d || typeof d !== 'object' || !TIPOS[d.tipo]) return false;
         if (d.value !== undefined && (typeof d.value !== 'string' || d.value.length > TETO)) return false;
-        if (/fila/.test(d.tipo) && !(typeof d.email === 'string' && /^[^@\s]{1,64}@[^@\s]{1,190}$/.test(d.email))) return false;
+        if (/fila/.test(d.tipo) && !(typeof d.email === 'string' && EMAIL.test(d.email))) return false;
         return !/codigo/.test(d.tipo) || (typeof d.chave === 'string' && /^[\w.-]{1,80}$/.test(d.chave));
       }
       /* a página mora 2 frames abaixo do iframe (/exec → painel → página, medido na v3): outro frame não fala com a ponte */
@@ -234,13 +235,14 @@ body[data-estado="app"] .login{display:none}
         function responder(tipo, valor) { ev.source.postMessage({ tipo: tipo, value: valor }, ev.origin); }
         if (d.tipo === 'ptl-sessao-get') responder('ptl-sessao-value', ler(SESSAO) || '');
         else if (d.tipo === 'ptl-carga-get') responder('ptl-carga-value', ler(CARGA) || '');
-        /* a carga e o Sair valem só para a sessão guardada: a resposta atrasada de uma aba velha não grava a carga de uma pessoa sobre a
-           sessão de outra, nem apaga a sessão de quem entrou depois */
+        /* a carga, a fila, o rascunho e o Sair valem só para a sessão guardada: a resposta atrasada de uma aba velha não grava a carga de
+           uma pessoa sobre a sessão de outra, nem apaga a sessão de quem entrou depois; e a 2ª aba aberta não devolve ao aparelho o
+           rascunho e a fila que o Sair da 1ª apagou (AEGIS, item 8, A2) */
         else if (d.tipo === 'ptl-carga-set') { if (valida(d.token) && d.token === ler(SESSAO)) gravar(CARGA, d.value); }
         else if (d.tipo === 'ptl-fila-get') ev.source.postMessage({ tipo: 'ptl-fila-value', email: d.email, value: ler(FILA + d.email) || '' }, ev.origin);
-        else if (d.tipo === 'ptl-fila-set') gravar(FILA + d.email, d.value);
+        else if (d.tipo === 'ptl-fila-set') { if (valida(d.token) && d.token === ler(SESSAO)) gravar(FILA + d.email, d.value); }
         else if (d.tipo === 'ptl-rascunho-get') responder('ptl-rascunho-value', ler(RASCUNHO) || '');
-        else if (d.tipo === 'ptl-rascunho-set') gravar(RASCUNHO, d.value);
+        else if (d.tipo === 'ptl-rascunho-set') { if (valida(d.token) && d.token === ler(SESSAO)) gravar(RASCUNHO, d.value); }
         else if (d.tipo === 'ptl-codigo-get') {
           var g = null; try { g = JSON.parse(ler(CODIGO) || 'null'); } catch (x) { g = null; }
           responder('ptl-codigo-value', g && g.chave === d.chave ? g.value : '');
@@ -250,10 +252,15 @@ body[data-estado="app"] .login{display:none}
           var antes = 0; try { antes = Number(sessionStorage.getItem(REABRIU) || 0); } catch (x) { antes = 0; }
           if (Date.now() - antes > 60000) { try { sessionStorage.setItem(REABRIU, String(Date.now())); } catch (x) { /* sem storage */ } location.reload(); }
         } else if (d.tipo === 'ptl-sair') {
-          if (valida(d.token) && d.token === ler(SESSAO)) sessao('');
+          var dono = valida(d.token) && d.token === ler(SESSAO);
+          if (dono) sessao('');
+          /* o Sair do menu da conta (ordem de 10/12, item 8): nada da conta fica no aparelho. O rascunho e a fila dela saem junto com a
+             sessão e a carga; o código das telas não é de ninguém e fica. A sessão vencida (SESSAO) guarda o rascunho, para depois */
+          if (dono && d.motivo === 'SAIR') { gravar(RASCUNHO, ''); if (typeof d.email === 'string' && EMAIL.test(d.email)) gravar(FILA + d.email, ''); }
           app.src = 'about:blank';
           estado('pronto');
           dizer(Object.prototype.hasOwnProperty.call(MSG, d.motivo) ? MSG[d.motivo] : '');
+          if (dono && d.motivo === 'SAIR') trocarDeConta();   // o Sair que não apagou nada não abre o Google (AEGIS A4)
         }
       });
 
@@ -285,25 +292,36 @@ body[data-estado="app"] .login{display:none}
         try { e = m ? decodeURIComponent(m[1]).trim() : ''; } catch (x) { e = ''; }
         return /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(e) ? e : '';
       }
-      function prepararGoogle(email, tentativas) {
+      function prepararGoogle(email, tentativas, abrirJa) {
         if (!window.google || !google.accounts || !google.accounts.oauth2) {
           if (tentativas > 75) { if (corpo.getAttribute('data-estado') === 'pronto') dizer(MSG.SEM_GOOGLE); return; }
-          setTimeout(function () { prepararGoogle(email, tentativas + 1); }, 200);
+          setTimeout(function () { prepararGoogle(email, tentativas + 1, abrirJa); }, 200);
           return;
         }
         cliente = google.accounts.oauth2.initCodeClient({
           client_id: CLIENT_ID, scope: ESCOPOS, ux_mode: 'popup', login_hint: email || undefined,
+          /* sem a dica do convite (?e=), o Google pergunta a conta; com ela, o GIS pula a escolha. É o "trocar de conta" do item 8 */
+          select_account: !email,
           callback: function (r) {
+            sozinho = false;
             if (!r || r.error || !r.code) { estado('pronto'); dizer(MSG.RECUSADO); return; }
             /* o consentimento deixa desmarcar o Gmail; sem ele a pasta não sai (A confere de novo: SEM_GMAIL) */
             if (r.scope && r.scope.indexOf('gmail.send') < 0) { estado('pronto'); dizer(MSG.SEM_GMAIL); return; }
             trocar(r.code);
           },
-          error_callback: function (err) { estado('pronto'); dizer(err && err.type === 'popup_failed_to_open' ? MSG.POPUP : MSG.FECHOU); }
+          /* a escolha que o Sair abriu sozinho e o navegador barrou (ou a pessoa fechou) não é erro: fica o botão, sem aviso */
+          error_callback: function (err) { var calar = sozinho; sozinho = false; estado('pronto'); if (!calar) dizer(err && err.type === 'popup_failed_to_open' ? MSG.POPUP : MSG.FECHOU); }
         });
         if (corpo.getAttribute('data-estado') === 'pronto') estado('pronto');
+        if (abrirJa) { sozinho = true; cliente.requestCode(); }
       }
-      botao.addEventListener('click', function () { if (cliente && !botao.disabled) { dizer(''); cliente.requestCode(); } });
+      /* depois do Sair: a próxima entrada pede a conta (sem a dica do ?e=, que sai do endereço) e a escolha já abre. O toque no Sair
+         vale como gesto até aqui no Chrome; onde o navegador barrar a janela, fica o botão Entrar com Google */
+      function trocarDeConta() {
+        if (location.search) try { history.replaceState(null, '', location.pathname + location.hash); } catch (x) { /* sem history */ }
+        prepararGoogle('', 0, true);
+      }
+      botao.addEventListener('click', function () { if (cliente && !botao.disabled) { dizer(''); sozinho = false; cliente.requestCode(); } });
 
       /* a fila de quem não volta a este aparelho (dados de cliente; ENCONTRO-C B11): sai quando todos os itens passaram dos 7 dias da 1ª
          tentativa. O retomar da C só alcança a fila de quem entra; item sem `inicio` (outra versão, lixo) segura a chave */
